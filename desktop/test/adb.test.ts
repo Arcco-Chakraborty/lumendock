@@ -28,7 +28,7 @@ class FakeRunner implements ProcessRunner {
     if (joined === 'devices -l') return { code: 0, stdout: this.devices, stderr: '' };
     if (args[0] === '-s' && args[2] === 'reverse' && args[3] === '--list') return { code: 0, stdout: this.reverseList, stderr: '' };
     if (args[0] === '-s' && args[2] === 'reverse' && args[3] === 'tcp:8765') {
-      if (this.reverseSet.code === 0 && this.mapOnSet) this.reverseList = '(reverse) tcp:8765 tcp:8765\n';
+      if (this.reverseSet.code === 0 && this.mapOnSet) this.reverseList = `(reverse) tcp:8765 ${args[4]}\n`;
       return this.reverseSet;
     }
     return { code: 1, stdout: '', stderr: 'unexpected' };
@@ -115,6 +115,16 @@ describe('parseReverseList / maskSerial', () => {
 });
 
 describe('ensureReverse selection safety', () => {
+  it('remaps the phone endpoint after the desktop chooses a fallback port', async () => {
+    const runner = new FakeRunner();
+    let port = 26020;
+    const adb = new AdbConnection({ runner, hostPort: () => port });
+    await adb.ensureReverse(SERIAL);
+    expect(runner.reverseList).toContain('tcp:8765 tcp:26020');
+    port = 26021;
+    await adb.ensureReverse(SERIAL);
+    expect(runner.reverseList).toContain('tcp:8765 tcp:26021');
+  });
   it('sets and verifies the mapping with serial passed only as argv', async () => {
     const { runner, adb } = make();
     const result = await adb.ensureReverse(SERIAL);
@@ -196,6 +206,18 @@ describe('ensureReverse failures', () => {
 });
 
 describe('connection watcher', () => {
+  it('returns from a fallback port to the default without a conflict', async () => {
+    const runner = new FakeRunner(), clock = new FakeClock();
+    let port = 26020;
+    const adb = new AdbConnection({ runner, clock, hostPort: () => port });
+    await adb.start(SERIAL);
+    try {
+      expect(runner.reverseList).toContain('tcp:8765 tcp:26020');
+      port = 8765;
+      await clock.advance(2000);
+      expect(runner.reverseList).toContain('tcp:8765 tcp:8765');
+    } finally { await adb.stop(); }
+  });
   const events = () => { const list: AdbEvent[] = []; return { list, on: (e: AdbEvent) => { list.push(e); } }; };
   it('connects, then restores the mapping after unplug and replug', async () => {
     const { runner, clock, adb } = make(); const ev = events();

@@ -1,4 +1,7 @@
 import { performance } from 'node:perf_hooks';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { ensurePrivateDirectory } from './private-files.js';
 import { TokenStore, defaultConfigDirectory, listNotificationApps } from './config.js';
 import { PairingSession } from './pairing.js';
 import { HubStore } from './store.js';
@@ -63,12 +66,24 @@ if (args[0] === 'notifications') {
   process.once('SIGINT',stop); process.once('SIGTERM',stop);
   try {
     tokenStore.read();
-    await app.listen({host:'127.0.0.1',port:8765});
+    try {
+      await app.listen({host:'127.0.0.1',port:8765});
+    } catch (error) {
+      if (!windows || (error as NodeJS.ErrnoException).code !== 'EACCES') throw error;
+      // Hyper-V/HNS may reserve the default port. USB reverse keeps the phone endpoint stable.
+      await app.listen({host:'127.0.0.1',port:0});
+    }
+    const address = app.server.address();
+    if (!address || typeof address === 'string') throw Error('HUB_ADDRESS_UNAVAILABLE');
+    if (windows) {
+      ensurePrivateDirectory(tokenStore.directory);
+      writeFileSync(join(tokenStore.directory,'hub-port'),String(address.port));
+    }
     await collectors.start();
     host.start();
     await allowlistSync.start();
     if (args.includes('--pair')) console.log(`Pairing code: ${pairing.open(clock.nowMs())} (expires in 120 seconds)`);
-    console.log('LumenDock hub listening on 127.0.0.1:8765');
+    console.log(`LumenDock hub listening on 127.0.0.1:${address.port}`);
   } catch {
     console.error('Hub startup failed. Check private configuration and port 8765 availability.');
     allowlistSync.stop(); host.stop(); calendar.stop(); if (windows) sharedHostHelper().stop();

@@ -231,6 +231,7 @@ export type AdbEvent =
   | { state: 'connected'; serial: string; port: number }
   | { state: 'waiting'; code: AdbErrorCode; message: string };
 export interface AdbConnectionOptions {
+  hostPort?: () => number;
   runner?: ProcessRunner; clock?: TimerClock; adbPath?: string; pollIntervalMs?: number;
   /** Makes sure an adb server runs before devices are listed (default: ensureAdbServer with the real runner). */
   ensureServer?: () => Promise<void>;
@@ -238,6 +239,8 @@ export interface AdbConnectionOptions {
 interface Run { serial: string; signal: AbortSignal; abort: AbortController; timer: unknown; inflight: Promise<void> | null; stopped: boolean; failures: number; last: string | null; listener: ((event: AdbEvent) => void) | undefined }
 
 export class AdbConnection {
+  private readonly hostPort: () => number;
+  private readonly managesHostPort: boolean;
   private readonly runner: ProcessRunner;
   private readonly clock: TimerClock;
   private readonly adbPath: string;
@@ -246,6 +249,8 @@ export class AdbConnection {
   private active: Run | null = null;
 
   constructor(options: AdbConnectionOptions = {}) {
+    this.hostPort = options.hostPort ?? (() => HUB_PORT);
+    this.managesHostPort = options.hostPort !== undefined;
     this.runner = options.runner ?? nodeRunner;
     this.clock = options.clock ?? realClock;
     this.adbPath = options.adbPath ?? 'adb';
@@ -263,17 +268,19 @@ export class AdbConnection {
     if (result.code !== 0) throw new AdbError('ADB_UNAVAILABLE');
     return parseAdbDevices(result.stdout);
   }
-  /** Reads the mapping state: true when exactly the hub mapping exists; throws PORT_CONFLICT on a different local port. */
+  /** Dynamic hub ports may replace an old target after restart. Fixed-port callers reject conflicts. */
   private async mappingPresent(serial: string, signal?: AbortSignal): Promise<boolean> {
     const result = await this.adb(['-s', serial, 'reverse', '--list'], signal);
     if (result.code !== 0) return false;
     const mine = hubMapping(parseReverseList(result.stdout));
-    if (mine.some(m => m.local === PORT_SPEC)) return true;
-    if (mine.length > 0) throw new AdbError('PORT_CONFLICT');
+    if (mine.some(m => m.local === `tcp:${this.hostPort()}`)) return true;
+    if (mine.length > 0 && !this.managesHostPort) throw new AdbError('PORT_CONFLICT');
     return false;
   }
   private async applyReverse(device: AdbDevice, signal?: AbortSignal): Promise<ReverseResult> {
-    const set = await this.adb(['-s', device.serial, 'reverse', PORT_SPEC, PORT_SPEC], signal);
+    const port = this.hostPort();
+    if (!Number.isInteger(port) || port < 1 || port > 65535) throw new AdbError('PORT_CONFLICT');
+    const set = await this.adb(['-s', device.serial, 'reverse', PORT_SPEC, `tcp:${port}`], signal);
     if (set.code !== 0) throw new AdbError(classifyFailure(set.stderr));
     if (!await this.mappingPresent(device.serial, signal)) throw new AdbError('REVERSE_VERIFY_FAILED');
     return { serial: device.serial, port: HUB_PORT, ...(device.model ? { model: device.model } : {}) };

@@ -89,8 +89,14 @@ function Save-Pids($hub, $connect) {
 # A recorded process counts only if that exact process (same id and start time) is still alive.
 function Test-Recorded($entry) {
   if (-not $entry -or -not $entry.pid) { return $false }
-  $process = Get-Process -Id $entry.pid -ErrorAction SilentlyContinue
-  $process -and $process.StartTime.ToUniversalTime().ToString('o') -eq $entry.start
+  try {
+    $process = Get-Process -Id $entry.pid -ErrorAction SilentlyContinue
+    if (-not $process -or -not $process.StartTime) { return $false }
+    return $process.StartTime.ToUniversalTime().ToString('o') -eq $entry.start
+  } catch {
+    # Stale PIDs can belong to protected processes, or exit during this check.
+    return $false
+  }
 }
 
 # Runs `node <script> <args>` with no window, output appended to a log file. cmd.exe does the
@@ -128,7 +134,12 @@ function Get-LumenStatus {
 function Show-Status {
   $s = Get-LumenStatus
   'LumenDock background status:'
-  if ($s.Hub) { '  [RUNNING] Desktop Hub on 127.0.0.1:8765' } else { '  [STOPPED] Desktop Hub' }
+  if ($s.Hub) {
+    $port = 8765
+    $portFile = Join-Path $script:ConfigDir 'hub-port'
+    if (Test-Path $portFile) { $port = (Get-Content $portFile -Raw).Trim() }
+    "  [RUNNING] Desktop Hub on 127.0.0.1:$port"
+  } else { '  [STOPPED] Desktop Hub' }
   if ($s.Connect) { '  [RUNNING] ADB Reverse Supervisor' } else { '  [STOPPED] ADB Reverse Supervisor' }
   foreach ($d in $s.Devices) { "  USB phone $(Hide-Serial $d.Serial): $($d.State)" }
   if ($s.Reverse) { "  Active ADB reverse mappings: $($s.Reverse)" }
@@ -196,7 +207,9 @@ function Start-Lumen([string]$explicit = '') {
     Save-Pids $hub $pids.connect
     Start-Sleep -Milliseconds 1500
     if (-not (Test-Recorded $hub)) { Get-Content $script:HubLog -Tail 20 -ErrorAction SilentlyContinue; throw 'The hub stopped right after starting; see the log above.' }
-    "Hub running on 127.0.0.1:8765 (log: $script:HubLog)"
+    $portFile = Join-Path $script:ConfigDir 'hub-port'
+    $port = if (Test-Path $portFile) { (Get-Content $portFile -Raw).Trim() } else { '8765' }
+    "Hub running on 127.0.0.1:$port (log: $script:HubLog)"
   }
   Start-Connect $explicit
 }

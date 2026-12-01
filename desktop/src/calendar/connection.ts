@@ -14,7 +14,9 @@ export function protectWindowsDirectory(path:string):void {
  const script=`$ErrorActionPreference='Stop'; $p=$env:LUMENDOCK_CALENDAR_DIRECTORY; if([string]::IsNullOrEmpty($p)){throw 'ACL'}; $sid=[System.Security.Principal.WindowsIdentity]::GetCurrent().User; function Test-Private{$a=Get-Acl -LiteralPath $p; if(-not $a.AreAccessRulesProtected -or $a.Access.Count -eq 0){return $false}; foreach($r in $a.Access){if($r.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value -ne $sid.Value -or $r.AccessControlType -ne 'Allow'){return $false}}; return $true}; if(-not (Test-Private)){$acl=Get-Acl -LiteralPath $p; $acl.SetAccessRuleProtection($true,$false); foreach($r in @($acl.Access)){[void]$acl.RemoveAccessRule($r)}; $rule=New-Object System.Security.AccessControl.FileSystemAccessRule($sid,'FullControl','ContainerInherit,ObjectInherit','None','Allow'); $acl.AddAccessRule($rule); Set-Acl -LiteralPath $p -AclObject $acl}; if(-not (Test-Private)){throw 'ACL'}`;
  // String -Command consumes trailing argv as PowerShell source, not as $args.
  // Keep the literal directory out of the program, including spaces and shell syntax.
- execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-EncodedCommand',Buffer.from(script,'utf16le').toString('base64')],{stdio:'pipe',timeout:10000,windowsHide:true,env:{...process.env,LUMENDOCK_CALENDAR_DIRECTORY:path}});
+ // A PowerShell 7 parent can export its incompatible module path to Windows PowerShell 5.1.
+ const modulePath=join(process.env.SystemRoot??'C:\\Windows','System32','WindowsPowerShell','v1.0','Modules');
+ execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-EncodedCommand',Buffer.from(script,'utf16le').toString('base64')],{stdio:'pipe',timeout:10000,windowsHide:true,env:{...Object.fromEntries(Object.entries(process.env).filter(([key])=>key.toLowerCase()!=='psmodulepath')),PSModulePath:modulePath,LUMENDOCK_CALENDAR_DIRECTORY:path}});
 }
 export class CalendarConnectionStore {
  readonly directory:string;

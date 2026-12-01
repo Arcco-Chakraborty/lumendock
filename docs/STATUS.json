@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "updatedOn": "2026-11-16",
+  "updatedOn": "2026-12-02",
   "timezone": "Asia/Kolkata",
-  "phase": "calendar_software_published_auth_deferred",
+  "phase": "windows_recovery_verified",
   "productImplementationStarted": true,
   "planUserApproved": true,
   "planningReview": "approved_for_user_review",
@@ -704,5 +704,16 @@
       "remoteRefsVerified": true,
       "note": "Documentation-only checkpoint follows verified source commit."
     }
+  },
+  "windowsRecovery": {
+    "baseline": "c3436ab",
+    "desktopTestsPassed": 256,
+    "desktopTestsSkipped": 4,
+    "build": "passed",
+    "typecheck": "passed",
+    "hubHealth": "passed",
+    "usbRemapping": "passed",
+    "phoneNavigation": "unverified_miui_input_permission",
+    "scopedReview": "approved"
   }
 }
