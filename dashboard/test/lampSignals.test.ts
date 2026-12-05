@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import type { EspState, HubSnapshot, LightPatch } from "@phone-monitor/protocol";
-import { AGENT_BREATHE_MS, LampSignaller, MIN_GAP_MS, PULSE_MS, SignalDetector, classify, inQuietHours } from "../src/lib/lampSignals.js";
+import { THREE_BREATHS_MS, LampSignaller, MIN_GAP_MS, PULSE_MS, SignalDetector, classify, inQuietHours } from "../src/lib/lampSignals.js";
 import type { IntentSnapshot } from "../src/lib/lightIntent.js";
 
 const hub = (): HubSnapshot => JSON.parse(readFileSync(new URL("../../packages/protocol/fixtures/hub-ready.json", import.meta.url), "utf8"));
@@ -72,17 +72,38 @@ function fakeLamp() {
 }
 
 describe("lamp signaller", () => {
-  it.each([["claude", "#FF0000"], ["codex", "#0000FF"]] as const)("runs four Breathe cycles for %s and restores the lamp", async (kind, hex) => {
+  it.each([["claude", "#D97757"], ["codex", "#0000FF"], ["whatsapp", "#25D366"]] as const)("runs three Breathe cycles for %s and restores the lamp", async (kind, hex) => {
     const { lamp, clock, sent, advance, state } = fakeLamp();
     const done = new LampSignaller(lamp, clock).fire(kind);
     await advance(0);
     expect(sent).toEqual([{ power: true, mode: 1, speed: 85, bright: 100, hex }]);
-    await advance(5102);
+    await advance(3826);
     expect(sent).toHaveLength(1);
     await advance(1);
     await expect(done).resolves.toBe(true);
     expect(sent[1]).toEqual({ power: false, hex: "#FFB454", mode: 0, bright: 40, speed: 50 });
     expect(state().power).toBe(false);
+  });
+  it("previews blue, orange, and green once and restores only after the sequence", async () => {
+    const { lamp, clock, sent, advance, state } = fakeLamp();
+    const signaller = new LampSignaller(lamp, clock);
+    const done = signaller.preview();
+    await advance(0);
+    await expect(signaller.preview()).resolves.toBe(false);
+    for (let i = 0; i < 3; i++) await advance(THREE_BREATHS_MS);
+    await expect(done).resolves.toBe(true);
+    expect(sent.map(patch => patch.hex)).toEqual(["#0000FF", "#D97757", "#25D366", "#FFB454"]);
+    expect(state().power).toBe(false);
+  });
+  it("stops the preview when a person changes the lamp", async () => {
+    const { lamp, clock, sent, advance, state } = fakeLamp();
+    const done = new LampSignaller(lamp, clock).preview();
+    await advance(0);
+    lamp.userSets({ hex: "#FFB454", mode: 0, bright: 20 });
+    await advance(THREE_BREATHS_MS);
+    await expect(done).resolves.toBe(false);
+    expect(sent).toHaveLength(1);
+    expect(state().bright).toBe(20);
   });
   it("leaves the lamp alone if it was changed during the pulse", async () => {
     const { lamp, clock, sent, advance } = fakeLamp();
@@ -96,7 +117,7 @@ describe("lamp signaller", () => {
   it("rate-limits signals but lets a manual test through", async () => {
     const { lamp, clock, advance } = fakeLamp();
     const signaller = new LampSignaller(lamp, clock);
-    const pulse = async (signal: Promise<boolean>) => { await advance(0); await advance(AGENT_BREATHE_MS); return signal; };
+    const pulse = async (signal: Promise<boolean>) => { await advance(0); await advance(PULSE_MS); return signal; };
     await expect(pulse(signaller.fire("claude"))).resolves.toBe(true);
     await expect(signaller.fire("codex")).resolves.toBe(false);
     await expect(pulse(signaller.fire("quota", true))).resolves.toBe(true);

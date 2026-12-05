@@ -17,8 +17,8 @@ function setupMessage(name: string, value: SetupState) {
   return null;
 }
 const SIGNAL_OPTIONS: Array<[keyof SignalPrefs, string]> = [
-  ["agent", "Breathe four times for Claude (red) or Codex (blue)"],
-  ["whatsapp", "Pulse green for WhatsApp messages"],
+  ["agent", "Breathe orange for Claude or blue for Codex"],
+  ["whatsapp", "Breathe green for WhatsApp messages"],
   ["quota", "Pulse white when a used-up quota resets"],
   ["quietHours", "No signals from 11 PM to 8 AM"],
 ];
@@ -31,7 +31,7 @@ export function SettingsSheet({
   store: DashboardStore;
   adapter?: DeviceAdapter | undefined;
   nativeAvailable: boolean;
-  signals?: { prefs: SignalPrefs; onChange: (prefs: SignalPrefs) => void; onTest?: (() => void) | undefined } | undefined;
+  signals?: { prefs: SignalPrefs; onChange: (prefs: SignalPrefs) => void; onTest?: (() => Promise<boolean>) | undefined } | undefined;
 }) {
   const snapshot = useSyncExternalStore(
     store.subscribe,
@@ -40,6 +40,7 @@ export function SettingsSheet({
   );
   const [busy, setBusy] = useState(false),
     [error, setError] = useState<string | null>(null);
+  const [previewState, setPreviewState] = useState<"idle" | "running" | "complete" | "stopped">("idle");
   const app = snapshot.app;
   // Brightness is latest-wins: the slider stays enabled while dragging, at most one write is in flight,
   // and only the newest value is sent next, so a drag is never reset by a pending reply.
@@ -171,9 +172,16 @@ export function SettingsSheet({
               />
             </label>
           ))}
-          <button disabled={!signals.onTest} onClick={() => signals.onTest?.()}>
-            Try a signal
+          <button disabled={!signals.onTest || previewState === "running"} onClick={async () => {
+            if (!signals.onTest) return;
+            setPreviewState("running");
+            setPreviewState(await signals.onTest() ? "complete" : "stopped");
+          }}>
+            Try all three signals
           </button>
+          {previewState !== "idle" && <p role="status" className="muted">
+            {previewState === "running" ? "Playing lamp preview…" : previewState === "complete" ? "Lamp preview complete." : "Lamp preview stopped."}
+          </p>}
         </fieldset>
       )}
       {!app && <p role="status">Reading phone settings…</p>}

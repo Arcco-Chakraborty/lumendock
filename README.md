@@ -36,8 +36,7 @@ Toggle keys carry a small status light: red while the mic or sound is muted, cya
 
 **Lamp signals.** The lamp pulses for a few seconds and then goes back to how it was:
 
-- four breaths in red for a Claude alert or blue for a Codex alert,
-- green for a WhatsApp message,
+- three breaths in terracotta for a Claude alert, blue for a Codex alert, or green for a WhatsApp message,
 - white when a used-up quota resets.
 
 Each signal can be switched off, and quiet hours (11 PM to 8 AM) are on by default.

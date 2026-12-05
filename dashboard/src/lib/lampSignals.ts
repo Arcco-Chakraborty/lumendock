@@ -10,13 +10,13 @@ import type { IntentSnapshot } from "./lightIntent.js";
 export type SignalKind = "claude" | "codex" | "whatsapp" | "quota";
 export interface SignalPrefs { agent: boolean; whatsapp: boolean; quota: boolean; quietHours: boolean }
 export const DEFAULT_SIGNAL_PREFS: SignalPrefs = { agent: true, whatsapp: true, quota: true, quietHours: true };
-export const SIGNAL_COLOURS: Record<SignalKind, string> = { claude: "#FF0000", codex: "#0000FF", whatsapp: "#25D366", quota: "#FFFFFF" };
+export const SIGNAL_COLOURS: Record<SignalKind, string> = { claude: "#D97757", codex: "#0000FF", whatsapp: "#25D366", quota: "#FFFFFF" };
 /** Firmware mode 1 is Breathe: a soft pulse rather than a hard strobe. */
 const BREATHE_SPEED = 85;
 const PULSE: Omit<LightPatch, "hex"> = { power: true, mode: 1, speed: BREATHE_SPEED, bright: 100 };
 export const PULSE_MS = 4000;
 // The controller interpolates the Breathe period exponentially from 9000 to 900 ms.
-export const AGENT_BREATHE_MS = Math.round(4 * 9000 * (900 / 9000) ** ((BREATHE_SPEED - 1) / 99));
+export const THREE_BREATHS_MS = Math.round(3 * 9000 * (900 / 9000) ** ((BREATHE_SPEED - 1) / 99));
 export const MIN_GAP_MS = 15000;
 const PRIORITY: SignalKind[] = ["claude", "codex", "quota", "whatsapp"];
 
@@ -73,25 +73,35 @@ export class LampSignaller {
   private busy = false;
   private last = -Infinity;
   constructor(private readonly target: SignalTarget, private readonly clock: Clock = systemClock) {}
-  async fire(kind: SignalKind, force = false): Promise<boolean> {
+  fire(kind: SignalKind, force = false): Promise<boolean> {
+    return this.run([kind], force);
+  }
+
+  preview(): Promise<boolean> {
+    return this.run(["codex", "claude", "whatsapp"], true);
+  }
+
+  private async run(kinds: readonly SignalKind[], force: boolean): Promise<boolean> {
     const now = this.clock.now();
     const intent = this.target.snapshot();
     const before = intent.confirmed ?? intent.desired;
     if (this.busy || !intent.ready || !before || (!force && now - this.last < MIN_GAP_MS)) return false;
     this.busy = true;
     this.last = now;
-    const agent = kind === "claude" || kind === "codex";
-    const pulse: LightPatch = { ...PULSE, hex: SIGNAL_COLOURS[kind] };
     try {
-      const sent = this.target.change(pulse);
-      this.target.release();
-      await sent;
-      await new Promise<void>((done) => this.clock.setTimeout(done, agent ? AGENT_BREATHE_MS : PULSE_MS));
-      if (same(this.target.snapshot().desired, pulse)) {
-        const restore = this.target.change({ power: before.power, hex: before.hex, mode: before.mode, bright: before.bright, speed: before.speed });
+      for (const kind of kinds) {
+        const pulse: LightPatch = { ...PULSE, hex: SIGNAL_COLOURS[kind] };
+        const sent = this.target.change(pulse);
         this.target.release();
-        await restore;
+        await sent;
+        const duration = kind === "quota" ? PULSE_MS : THREE_BREATHS_MS;
+        await new Promise<void>((done) => this.clock.setTimeout(done, duration));
+        const current = this.target.snapshot();
+        if (!current.ready || !same(current.desired, pulse) || !same(current.confirmed, pulse)) return false;
       }
+      const restore = this.target.change({ power: before.power, hex: before.hex, mode: before.mode, bright: before.bright, speed: before.speed });
+      this.target.release();
+      await restore;
       return true;
     } catch {
       return false;

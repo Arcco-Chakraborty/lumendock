@@ -612,7 +612,7 @@ export function App({
               signals={{
                 prefs: signalPrefs,
                 onChange: changeSignalPrefs,
-                onTest: signaller ? () => void signaller.fire("claude", true) : undefined,
+                onTest: signaller ? () => signaller.preview() : undefined,
               }}
               nativeAvailable={
                 (nativeAvailable || demo) &&
