@@ -574,10 +574,14 @@ export function AgendaView({
         <section className="agenda-state-card" role="status" aria-label="Calendar authorization">
           <h3>Google authorization required</h3>
           <p className="muted">
-            The laptop&apos;s Google Calendar authorization expired or was
-            revoked. Reconnect on the laptop:
+            Google needs your consent again. Reconnect on the laptop with the
+            saved client. If your Google OAuth app is in Testing, switch it to
+            In production before reconnecting to avoid weekly expiry.
           </p>
-          <code className="agenda-cli-code">{CLI_CONNECT_COMMAND}</code>
+          <code className="agenda-cli-code">npm run calendar -- connect</code>
+          <p className="muted">
+            If the laptop asks for a client file, use the Setup guide.
+          </p>
           <div className="agenda-state-actions">
             <button
               type="button"

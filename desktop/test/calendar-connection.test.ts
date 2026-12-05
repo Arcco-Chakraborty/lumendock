@@ -24,7 +24,9 @@ describe('app-owned calendar connection generations',()=>{
   const g=await a.beginConnect();await a.finishConnect(g,client,token);
   expect(await b.saveTokens(g,{accessToken:'rotated',expiresAt:990000})).toBe(true);
   expect(a.credentials(g)?.tokens.refreshToken).toBe('synthetic-refresh');
-  const next=await b.beginConnect();await b.finishConnect(next,client,token);
+  const next=await b.beginConnect();
+  expect(a.credentials(g)?.tokens.accessToken).toBe('rotated');
+  await b.finishConnect(next,client,token);
   expect(await a.saveTokens(g,{...token,accessToken:'late'})).toBe(false);
   expect(a.credentials(next)?.tokens.accessToken).toBe('synthetic-access');
   await expect(a.applySelection(g,'old',['opaque'])).rejects.toThrow('CALENDAR_SELECTION_CHANGED');

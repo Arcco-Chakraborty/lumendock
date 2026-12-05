@@ -8,7 +8,7 @@ const evidenceRun = `flip-${Date.now()}`;
 
 async function openClock(page: Page, width = 740, height = 320, text = false) {
   await page.setViewportSize({ width, height });
-  await installSyntheticNativeBridge(page);
+  await installSyntheticNativeBridge(page, { hub: 'disconnected' });
   // Synthetic tests are silent and never request native/browser fullscreen.
   await page.addInitScript(() => { Object.defineProperty(window, 'AudioContext', { value: undefined }); });
   await page.goto('/');

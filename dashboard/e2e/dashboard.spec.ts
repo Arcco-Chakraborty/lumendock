@@ -647,20 +647,33 @@ test.describe("instrument display revision", () => {
       await page.screenshot({animations:"disabled",path:evidence(`${viewport.name}-composition`)});
     });
   }
-  test("local time works offline and an incorrect phone date does not drive quota reset", async ({page}) => {
+  test("the Monitor and fullscreen clock use USB time, and keep ticking after disconnect", async ({page}) => {
     const syntheticPhoneTime = new Date("2030-07-15T07:42:00Z");
-    await page.clock.setFixedTime(syntheticPhoneTime);
+    await page.clock.install({time: syntheticPhoneTime});
     await openDashboard(page, {width:800, height:360});
     await connected(page);
-    await expect(page.getByLabel("Local time")).toHaveAttribute("datetime", syntheticPhoneTime.toISOString());
+    const usbDate = new Date((await installSyntheticNativeBridge(page)).hub.data!.serverNowEpochMs).toISOString().slice(0,10);
+    await expect(page.getByLabel("Local time")).toHaveAttribute("datetime", new RegExp(`^${usbDate}T`));
     await expect(page.locator(".usage-card").first().getByText(/Reset in [45]h/)).toBeVisible();
     const data = await installSyntheticNativeBridge(page);
     data.hub = {state:"disconnected", ageMs:null, stale:true, data:null, errorCode:"USB_UNAVAILABLE"};
     await setBridgeSlot(page, "hub", data.hub);
     await expect(link(page,"Laptop","disconnected")).toBeVisible();
-    await page.clock.setFixedTime(new Date("2030-07-15T07:44:00Z"));
-    await expect(page.getByLabel("Local time")).toHaveAttribute("datetime", "2030-07-15T07:44:00.000Z");
+    const monitorTime = page.getByLabel("Local time");
+    const before = Date.parse((await monitorTime.getAttribute("datetime"))!);
+    await page.clock.runFor(61_000);
+    await expect(page.getByLabel("Local time")).toHaveAttribute("datetime", new RegExp(`^${usbDate}T`));
+    expect(Date.parse((await monitorTime.getAttribute("datetime"))!) - before).toBeGreaterThanOrEqual(60_000);
     await expect(page.locator(".usage-card").first().getByText(/Reset in [45]h/)).toBeVisible();
+    const expectedDateLabel = await page.evaluate(date =>
+      new Date(date).toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" }),
+    `${usbDate}T12:00:00`);
+    await page.getByRole("button", { name: "Open clock, timers, and alarms" }).click();
+    await expect(page.locator(".wallpaper-date-row")).toHaveText(expectedDateLabel);
+    const minutes = page.locator(".digit-minutes .flip-card-value");
+    const earlierMinute = await minutes.textContent();
+    await page.clock.runFor(61_000);
+    await expect(minutes).not.toHaveText(earlierMinute!);
   });
   for (const viewport of LANDSCAPE) {
     test(`source setup stays useful and controls stay reachable at ${viewport.name}`, async ({page}) => {

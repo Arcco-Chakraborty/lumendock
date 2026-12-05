@@ -40,7 +40,13 @@ Logs and private settings live in `%USERPROFILE%\.config\phone-monitor`, the sam
 ## Turning on data
 
 - **Codex:** appears automatically. The hub finds `codex.exe` on `PATH` or in the VS Code ChatGPT extension (`bin\windows-x86_64`).
-- **Claude:** run `npm run claude-usage -- on` for usage polling (see the main README for what it reads). The Claude Code status-line installer (`claude-install`) is Linux-only, so on Windows use polling.
+- **Claude:** for an existing Git Bash status line, pipe the original JSON into LumenDock's capture command and keep rendering your usual output. Use the full paths to Node, the built wrapper, and your LumenDock configuration directory. For example, after the script reads its input into `input`:
+
+  ```bash
+  printf '%s' "$input" | 'C:/Program Files/nodejs/node.exe' 'D:/LumenDock/desktop/dist/claude/wrapper.js' --capture-only 'C:/Users/YOUR_USER/.config/phone-monitor' >/dev/null 2>&1 || :
+  ```
+
+  Use `npm run claude-usage -- off` to use status-line reports alone. Claude Code supplies quotas during normal sessions. Optional background polling can still be enabled with `npm run claude-usage -- on`.
 - **Notifications:** off by default. `npm run start --workspace @phone-monitor/desktop -- notifications allow "WhatsApp"`, or `notifications configure-selected` for Claude, Codex and WhatsApp. A label matches a Windows app whose identity contains it, ignoring case and spaces: `WhatsApp` matches the WhatsApp app, and `Claude` matches the Claude app. Only toasts that arrive after the hub starts are forwarded, and only for allowed apps. The hub reads `%LOCALAPPDATA%\Microsoft\Windows\Notifications\wpndatabase.db` read-only, and reads a toast's text only when its app is allowed.
 
 ## Google Calendar

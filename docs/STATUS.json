@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "updatedOn": "2026-12-02",
+  "updatedOn": "2026-12-05",
   "timezone": "Asia/Kolkata",
-  "phase": "windows_recovery_verified",
+  "phase": "provider_recovery_verified_phone_update_pending",
   "productImplementationStarted": true,
   "planUserApproved": true,
   "planningReview": "approved_for_user_review",
@@ -715,5 +715,10 @@
     "usbRemapping": "passed",
     "phoneNavigation": "unverified_miui_input_permission",
     "scopedReview": "approved"
+  },
+  "providerRecovery": {
+    "calendar": "live_synced_after_restart",
+    "claude": "status_line_installed_synthetic_pass_live_report_pending",
+    "phoneUi": "browser_verified_signed_apk_pending"
   }
 }

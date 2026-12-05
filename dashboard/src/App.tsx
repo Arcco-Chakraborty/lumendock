@@ -302,18 +302,18 @@ export function App({
       opener.current?.focus();
     }
   }, [sheet]);
-  // The room clock uses the phone's local wall time, independently of USB.
-  // Quotas and notification expiry continue to use the store's sampled laptop time.
-  const [localNow, setLocalNow] = useState(() => new Date());
+  const readDisplayTime = useCallback(() => store.estimatedLaptopNow() ?? Date.now(), [store]);
+  const [displayTime, setDisplayTime] = useState(readDisplayTime);
   useEffect(() => {
-    const update = () => setLocalNow(new Date());
+    const update = () => setDisplayTime(readDisplayTime());
     const timer = window.setInterval(update, 1000);
     document.addEventListener("visibilitychange", update);
     return () => {
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", update);
     };
-  }, []);
+  }, [readDisplayTime]);
+  const localNow = new Date(snapshot.laptopNowEpochMs ?? displayTime);
   const rawHours = localNow.getHours();
   const hours = rawHours % 12 || 12;
   const minutes = localNow.getMinutes().toString().padStart(2, "0");
@@ -667,6 +667,7 @@ export function App({
       {clockOpen && (
         <ClockView
           timeStore={timeStore}
+          readDisplayTime={readDisplayTime}
           initialTab={clockInitialTab}
           onClose={closeClock}
         />

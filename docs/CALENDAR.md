@@ -62,6 +62,8 @@ Connect separately on Ubuntu and Windows; a phone pairing or a Google connection
 node desktop/dist/main.js calendar connect --client /path/to/synthetic-google-desktop-client.json
 ```
 
+For a weekly expiry, check the app's publishing status in **Google Auth Platform → Audience**. After moving an External app to **In production**, authorize again to get a new grant. Once LumenDock has saved your Desktop client, `npm run calendar -- connect` reuses it. Closing the consent window leaves the current connection active. A successful account connection asks you to review calendar selection again.
+
 What happens during `calendar connect`:
 1. Starts an ephemeral `127.0.0.1` loopback HTTP callback listener with PKCE (`S256`) and a random `state` token.
 2. Opens your normal system browser to Google's consent page requesting offline access and the three read-only Calendar scopes.

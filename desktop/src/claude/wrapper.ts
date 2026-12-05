@@ -2,10 +2,26 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { isAbsolute } from 'node:path';
+import { existsSync } from 'node:fs';
+import { atomicWrite } from '../private-files.js';
 import { ClaudeObservationStore } from '../collectors/claude.js';
-import { readClaudeInstallation } from './install.js';
+import { readClaudeInstallation, standaloneCapturePath } from './install.js';
 
 const MAX_CAPTURE_BYTES=256*1024;
+// A custom status line can tee its input here without changing its terminal output.
+async function captureOnly(configDir:string):Promise<void> {
+  let size=0;
+  const parts:Buffer[]=[];
+  for await (const value of process.stdin) {
+    const chunk=Buffer.from(value as Buffer);
+    size+=chunk.length;
+    if(size>MAX_CAPTURE_BYTES)return;
+    parts.push(chunk);
+  }
+  await new ClaudeObservationStore(configDir).capture(JSON.parse(Buffer.concat(parts).toString('utf8')),Date.now());
+  const marker=standaloneCapturePath(configDir);
+  if(!existsSync(marker))atomicWrite(marker,'1\n');
+}
 interface Exit {code:number|null;signal:NodeJS.Signals|null}
 function signalOwnedGroup(child:ChildProcessWithoutNullStreams,signal:NodeJS.Signals):void {
   if(child.pid!==undefined){try{process.kill(-child.pid,signal);}catch{/* Already exited. */}}
@@ -87,7 +103,10 @@ export async function runClaudeWrapper(configDir:string):Promise<Exit> {
   }
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
-  if(process.argv.length!==4||process.argv[2]!=='--config-dir'||!isAbsolute(process.argv[3]!)){process.exitCode=1;}
+  if(process.argv.length===4&&process.argv[2]==='--capture-only'&&isAbsolute(process.argv[3]!)){
+    try{await captureOnly(process.argv[3]!);}catch{process.exitCode=1;}
+  }
+  else if(process.argv.length!==4||process.argv[2]!=='--config-dir'||!isAbsolute(process.argv[3]!)){process.exitCode=1;}
   else{
     const result=await runClaudeWrapper(process.argv[3]!);
     if(result.signal)process.kill(process.pid,result.signal);else process.exitCode=result.code??1;

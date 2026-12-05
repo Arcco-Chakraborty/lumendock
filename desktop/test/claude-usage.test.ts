@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { UsageSourceSchema } from '@phone-monitor/protocol';
@@ -9,6 +9,7 @@ import { HubCollectors } from '../src/collectors/index.js';
 import { HubStore } from '../src/store.js';
 import { claudeUsagePollingEnabled } from '../src/config.js';
 import { runClaudeUsageCommand } from '../src/claude-usage-cli.js';
+import { standaloneCapturePath } from '../src/claude/install.js';
 
 // Synthetic sign-in and responses only: nothing here reads Claude Code's real files or reaches the network.
 const TOKEN = 'synthetic-access-token-0123456789';
@@ -128,12 +129,15 @@ describe('Claude usage in the hub', () => {
     await collectors.refresh();
     expect(store.snapshot(now).usage.claude.windows.map(w => w.windowId)).toEqual(['five_hour']);
   });
-  it('asks for a Claude sign-in when polling is on but there is none', async () => {
+  it('asks for capture setup with no polling credentials, then waits once capture is configured', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'phone-monitor-claude-usage-'));
     const store = new HubStore();
     const collectors = new HubCollectors({store, configDir: dir, nowMs: () => NOW, claudeUsage: {poller: new ClaudeUsagePoller(fakeIo(null).io), active: () => true, enabled: () => true}});
     await collectors.refresh();
-    expect(store.snapshot(NOW).usage.claude).toMatchObject({state: 'auth_required', errorCode: 'AUTH_REQUIRED'});
+    expect(store.snapshot(NOW).usage.claude).toMatchObject({state: 'unsupported', errorCode: 'SOURCE_UNAVAILABLE'});
+    writeFileSync(standaloneCapturePath(dir), '1\n');
+    await collectors.refresh();
+    expect(store.snapshot(NOW).usage.claude).toMatchObject({state: 'awaiting_data', errorCode: null});
   });
   it('is off by default and switched with the claude-usage command', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'phone-monitor-claude-usage-'));
@@ -141,7 +145,7 @@ describe('Claude usage in the hub', () => {
     expect(claudeUsagePollingEnabled(dir)).toBe(false);
     expect(await runClaudeUsageCommand(['claude-usage', 'on'], dir, l => lines.push(l), join(dir, 'missing.json'))).toBe(0);
     expect(claudeUsagePollingEnabled(dir)).toBe(true);
-    expect(lines.join('\n')).toContain('not signed in');
+    expect(lines.join('\n')).toContain('No local credential file');
     expect(await runClaudeUsageCommand(['claude-usage', 'off'], dir, l => lines.push(l))).toBe(0);
     expect(claudeUsagePollingEnabled(dir)).toBe(false);
     expect(JSON.parse(readFileSync(join(dir, 'config.json'), 'utf8'))).toEqual({claudeUsagePolling: false});

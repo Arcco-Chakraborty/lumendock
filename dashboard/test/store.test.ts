@@ -71,6 +71,17 @@ describe("independent dashboard lifecycle", () => {
     expect(s.snapshot()).not.toBe(first);
     s.dispose();
   });
+  it("accepts a backward clock correction from a fresh USB snapshot", () => {
+    const s = new DashboardStore(fakeClock());
+    s.applyHub(hub);
+    vi.advanceTimersByTime(2000);
+    const corrected = hubJson.serverNowEpochMs - 60_000;
+    s.applyHub({ ...hub, data: { ...hub.data!, serverNowEpochMs: corrected } });
+    expect(s.estimatedLaptopNow()).toBe(corrected);
+    vi.advanceTimersByTime(1000);
+    expect(s.estimatedLaptopNow()).toBe(corrected + 1000);
+    s.dispose();
+  });
   it("does not invent laptop time before the first sample and ages both links independently", () => {
     const s = new DashboardStore(fakeClock());
     expect(s.estimatedLaptopNow()).toBe(null);

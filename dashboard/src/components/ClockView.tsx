@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { globalTimeStore, type AlarmItem, type WallpaperTheme, type TimeStore } from "../lib/timeStore.js";
 import { clockAudio } from "../lib/clockAudio.js";
 import { FlipCard } from "./FlipCard.js";
@@ -6,6 +6,7 @@ import "./clock.css";
 
 export interface ClockViewProps {
   timeStore?: TimeStore;
+  readDisplayTime?: () => number;
   onClose: () => void;
   initialTab?: "wallpaper" | "timer" | "alarm" | "stopwatch";
 }
@@ -28,12 +29,12 @@ function nextAlarm(alarms: AlarmItem[], now: Date) {
 }
 const modes = [["wallpaper", "Clock"], ["timer", "Timer"], ["alarm", "Alarms"], ["stopwatch", "Stopwatch"]] as const;
 
-export function ClockView({ timeStore = globalTimeStore, onClose, initialTab = "wallpaper" }: ClockViewProps) {
+export function ClockView({ timeStore = globalTimeStore, readDisplayTime = Date.now, onClose, initialTab = "wallpaper" }: ClockViewProps) {
   const state = useSyncExternalStore(timeStore.subscribe, () => timeStore.getState(), () => timeStore.getState());
   const [activeTab, setActiveTab] = useState(initialTab);
   const [controls, setControls] = useState(initialTab !== "wallpaper");
   const [appearance, setAppearance] = useState(false);
-  const [now, setNow] = useState(() => new Date());
+  const [now, setNow] = useState(() => new Date(readDisplayTime()));
   const dialog = useRef<HTMLDialogElement>(null);
   const settings = useRef<HTMLDialogElement>(null);
   const reveal = useRef<HTMLButtonElement>(null);
@@ -55,10 +56,19 @@ export function ClockView({ timeStore = globalTimeStore, onClose, initialTab = "
   }, [appearance]);
   useEffect(() => {
     let id: ReturnType<typeof setTimeout>;
-    const tick = () => { setNow(new Date()); id = setTimeout(tick, 1000 - Date.now() % 1000); };
-    id = setTimeout(tick, 1000 - Date.now() % 1000);
-    return () => clearTimeout(id);
-  }, []);
+    const tick = () => {
+      clearTimeout(id);
+      const time = Math.floor(readDisplayTime());
+      setNow(new Date(time));
+      id = setTimeout(tick, 1000 - time % 1000);
+    };
+    tick();
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      clearTimeout(id);
+      document.removeEventListener("visibilitychange", tick);
+    };
+  }, [readDisplayTime]);
   useEffect(() => {
     if (!controls || appearance || showAddAlarm || activeTab !== "wallpaper" && !(activeTab === "timer" && (state.timerStatus === "running" || state.timerStatus === "paused"))) return;
     const id = setTimeout(() => {
@@ -67,7 +77,8 @@ export function ClockView({ timeStore = globalTimeStore, onClose, initialTab = "
     }, 6000);
     return () => clearTimeout(id);
   }, [controls, appearance, showAddAlarm, activeTab, activity, state.timerStatus]);
-  const upcoming = useMemo(() => nextAlarm(state.alarms, now), [state.alarms, now]);
+  // Alarms continue to use the handset's local wall clock.
+  const upcoming = nextAlarm(state.alarms, new Date());
   const timerActive = state.timerStatus === "running" || state.timerStatus === "paused";
   const setupSeconds = customMinutes * 60 + customSeconds;
   const timerSeconds = state.timerStatus === "idle" ? setupSeconds : state.timerRemainingSec;

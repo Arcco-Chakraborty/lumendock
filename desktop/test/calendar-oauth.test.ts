@@ -203,6 +203,12 @@ describe('Google Calendar Desktop OAuth and CLI', () => {
       expiresAt: 1_802_000,
     });
     expect(storeA.credentials(gen)?.tokens).toEqual(refreshed);
+    await expect(refreshCalendarTokens({
+      store: storeB,
+      generation: gen,
+      fetch: async () => new Response('Temporary denial', { status: 403 }),
+    })).rejects.toThrow('CALENDAR_UNAVAILABLE');
+    expect(storeA.credentials(gen)?.tokens).toEqual(refreshed);
 
     // Disconnect during in-flight refresh cannot recreate credentials
     await expect(
@@ -250,6 +256,17 @@ describe('Google Calendar Desktop OAuth and CLI', () => {
     ).rejects.toThrow('CALENDAR_AUTH_REQUIRED');
     expect(storeA.read()).toMatchObject({ connected: false, authRequired: true });
     expect(storeA.credentials(gen2)).toBeNull();
+    expect(storeA.savedClient()?.clientId).toBe('synthetic-client');
+    expect(existsSync(join(dir, 'calendar', 'tokens.json'))).toBe(false);
+    const reconnected = await runCalendarCommand(['calendar', 'connect'], dir, {
+      out: () => {},
+      authorize: async client => {
+        expect(client.clientId).toBe('synthetic-client');
+        return { accessToken: 'reconnected-access', refreshToken: 'reconnected-refresh', expiresAt: 5000 };
+      },
+    });
+    expect(reconnected).toBe(0);
+    expect(storeA.read()).toMatchObject({ connected: true, applied: false });
   });
 
   it('implements calendar CLI connect, status, disconnect, and help without claiming events are already imported', async () => {
@@ -269,7 +286,7 @@ describe('Google Calendar Desktop OAuth and CLI', () => {
 
     // Help
     expect(await runCalendarCommand(['calendar', 'help'], dir, { out })).toBe(0);
-    expect(lines.join('\n')).toContain('calendar connect --client FILE');
+    expect(lines.join('\n')).toContain('calendar connect [--client FILE]');
     lines.length = 0;
 
     // Status when disconnected

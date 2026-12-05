@@ -26,11 +26,12 @@ export function readClaudeInstallation(configDir:string):ClaudeInstallation|null
   return {...data,phase:data.phase??'installed'} as unknown as ClaudeInstallation;
 }
 export interface ClaudeCaptureReadiness {state:'not_installed'|'ready'|'ownership_conflict'|'unavailable'|'invalid'}
+export const standaloneCapturePath=(configDir:string)=>join(configDir,'claude-standalone-capture');
 /** Read-only, sanitized ownership check. Never returns a command, path or provider identity. */
 export function inspectClaudeCapture(configDir:string):ClaudeCaptureReadiness {
   try {
     const record=readClaudeInstallation(configDir);
-    if(!record)return {state:'not_installed'};
+    if(!record)return {state:existsSync(standaloneCapturePath(configDir))?'ready':'not_installed'};
     if(![record.settingsPath,record.wrapperPath,record.nodePath].every(isAbsolute))return {state:'invalid'};
     const settings=object(JSON.parse(readOwnedFile(record.settingsPath,1024*1024).toString('utf8')));
     if(!equal(settings.statusLine,record.installedStatusLine))return {state:'ownership_conflict'};

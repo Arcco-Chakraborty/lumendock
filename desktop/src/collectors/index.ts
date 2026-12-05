@@ -53,11 +53,12 @@ export class HubCollectors {
     try{
       if(line)this.options.store.updateUsage('claude',line);
       const readiness=inspectClaudeCapture(this.options.configDir);
-      const signedOut=poller&&(poller.state==='signed_out'||poller.state==='rejected');
-      if(readiness.state==='ready'){
-        if(!line)signedOut?this.claudeStatus('auth_required','AUTH_REQUIRED'):this.claudeStatus('awaiting_data',null);
-      }else if(poller)signedOut?this.claudeStatus('auth_required','AUTH_REQUIRED'):this.claudeStatus('awaiting_data',null);
-      else this.claudeStatus(readiness.state==='invalid'?'error':'unsupported',readiness.state==='invalid'?'BAD_PAYLOAD':'SOURCE_UNAVAILABLE');
+      if(line?.windows.length&&(readiness.state==='ready'||poller))return;
+      if(poller?.state==='rejected'||poller?.state==='error'||poller?.state==='rate_limited'){
+        this.claudeStatus('error','SOURCE_UNAVAILABLE');
+      }else if(readiness.state==='ready'||(poller&&poller.state!=='signed_out')){
+        this.claudeStatus('awaiting_data',null);
+      }else this.claudeStatus(readiness.state==='invalid'?'error':'unsupported',readiness.state==='invalid'?'BAD_PAYLOAD':'SOURCE_UNAVAILABLE');
     }catch{this.claudeStatus('error','BAD_PAYLOAD');}
   }
   /** Per window, the newer of the status line's and the usage service's readings wins. */

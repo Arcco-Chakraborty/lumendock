@@ -143,11 +143,11 @@ export class DashboardStore {
       ageMs: link.data ? link.ageMs : previous.ageMs,
     };
     this.hubReceived = now;
-    if (link.data && link.ageMs !== null) {
-      this.epochAnchor = Math.max(
-        this.estimatedLaptopNow() ?? 0,
-        link.data.serverNowEpochMs + link.ageMs,
-      );
+    if (link.data && link.ageMs !== null &&
+        (this.epochAnchor === null ||
+          (link.state === "connected" && !link.stale &&
+            link.data.serverNowEpochMs !== previous.data?.serverNowEpochMs))) {
+      this.epochAnchor = link.data.serverNowEpochMs + link.ageMs;
       this.epochAt = now;
     }
     this.notify();

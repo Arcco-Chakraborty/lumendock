@@ -2,7 +2,7 @@ import { CalendarConnectionStore, type CalendarClient, type CalendarTokens } fro
 import { authorizeCalendarClient, readCalendarClientFile } from './oauth.js';
 
 export const CALENDAR_USAGE =
-  'Usage: calendar connect --client FILE | calendar disconnect | calendar status | calendar help';
+  'Usage: calendar connect [--client FILE] | calendar disconnect | calendar status | calendar help';
 
 export interface CalendarCliDeps {
   out?: (line: string) => void;
@@ -15,7 +15,7 @@ const HELP_TEXT = [
   CALENDAR_USAGE,
   '',
   'Commands:',
-  '  calendar connect --client FILE  Sign in to Google Calendar in your browser (read-only).',
+  '  calendar connect [--client FILE] Connect in your browser. Omit FILE to reuse the saved Desktop client.',
   '  calendar disconnect             Remove saved Google Calendar credentials and selection.',
   '  calendar status                 Show current Google Calendar connection and selection status.',
   '  calendar help                   Show this help text.',
@@ -55,7 +55,8 @@ export async function runCalendarCommand(
       const state = store.read();
       if (!state.connected) {
         if (state.authRequired) {
-          out('Google Calendar authorization expired or was revoked. Run `calendar connect --client FILE` to reconnect.');
+          const command = store.savedClient() ? 'calendar connect' : 'calendar connect --client FILE';
+          out(`Google Calendar needs a new Google grant. Run \`${command}\` to reconnect. External OAuth apps in Testing issue seven-day refresh tokens.`);
         } else {
           out('Google Calendar is disconnected. Agenda sync is off.');
         }
@@ -80,7 +81,7 @@ export async function runCalendarCommand(
     }
 
     if (subcommand === 'connect') {
-      if (rest.length !== 2 || rest[0] !== '--client' || !rest[1] || rest[1].startsWith('--')) {
+      if (rest.length > 0 && (rest.length !== 2 || rest[0] !== '--client' || !rest[1] || rest[1].startsWith('--'))) {
         out(CALENDAR_USAGE);
         return 2;
       }
@@ -88,7 +89,11 @@ export async function runCalendarCommand(
       const readClient = deps.readClient ?? readCalendarClientFile;
       const authorize = deps.authorize ?? ((client: CalendarClient) => authorizeCalendarClient({ client }));
 
-      const client = readClient(clientPath);
+      const client = clientPath ? readClient(clientPath) : store.savedClient();
+      if (!client) {
+        out('No saved Google Desktop client. Run calendar connect --client FILE with the original Desktop client JSON.');
+        return 2;
+      }
       const generation = await store.beginConnect();
       out('Opening your system browser for read-only Google Calendar authorization...');
       const tokens = await authorize(client);

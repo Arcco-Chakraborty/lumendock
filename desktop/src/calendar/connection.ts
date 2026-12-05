@@ -6,7 +6,7 @@ import { atomicWrite, ensurePrivateDirectory, readPrivateJson, withLock } from '
 export const generationId=()=>randomBytes(24).toString('base64url');
 export interface CalendarClient {clientId:string;clientSecret?:string}
 export interface CalendarTokens {accessToken:string;refreshToken?:string;expiresAt:number}
-export interface ConnectionState {generation:string;connected:boolean;selectionRevision:string;applied:boolean;selectedIds:string[];/** Set only when Google rejected the grant: the human must reconnect explicitly. */authRequired?:boolean}
+export interface ConnectionState {generation:string;connected:boolean;selectionRevision:string;applied:boolean;selectedIds:string[];authRequired?:boolean;pendingConnect?:string}
 const empty:ConnectionState={generation:'disconnected',connected:false,selectionRevision:'disconnected',applied:false,selectedIds:[]};
 /** Replace and verify the DACL on this app's calendar directory; all private children inherit it. */
 export function protectWindowsDirectory(path:string):void {
@@ -25,16 +25,31 @@ export class CalendarConnectionStore {
  read():ConnectionState {
   try { const v=readPrivateJson(join(this.directory,'connection.json'),32768) as ConnectionState|null;
    if(v===null)return {...empty,selectedIds:[]};
+   if(v.pendingConnect!==undefined&&(typeof v.pendingConnect!=='string'||!/^[A-Za-z0-9_-]{1,80}$/.test(v.pendingConnect)))throw Error();
    if(typeof v.generation!=='string'||!/^[A-Za-z0-9_-]{1,80}$/.test(v.generation)||typeof v.selectionRevision!=='string'||!/^[A-Za-z0-9_-]{1,80}$/.test(v.selectionRevision)||typeof v.connected!=='boolean'||typeof v.applied!=='boolean'||(v.authRequired!==undefined&&typeof v.authRequired!=='boolean')||!Array.isArray(v.selectedIds)||v.selectedIds.length>100||v.selectedIds.some(id=>typeof id!=='string'||!/^[A-Za-z0-9_-]{1,80}$/.test(id)))throw Error();
    return v;
   } catch {throw Error('CALENDAR_PRIVATE_STORAGE');}
  }
  private write(state:ConnectionState):void {atomicWrite(join(this.directory,'connection.json'),JSON.stringify(state));}
  private deleteCredentials():void {for(const name of ['client.json','tokens.json']){const p=join(this.directory,name);if(existsSync(p))unlinkSync(p);}}
- async beginConnect():Promise<string>{this.prepare();return withLock(join(this.directory,'connection.lock'),()=>{const generation=generationId();this.write({generation,connected:false,selectionRevision:generationId(),applied:false,selectedIds:[]});this.deleteCredentials();return generation;});}
+ savedClient():CalendarClient|null {
+  const saved=readPrivateJson(join(this.directory,'client.json'),32768) as {client?:CalendarClient}|null;
+  return typeof saved?.client?.clientId==='string' ? saved.client : null;
+ }
+ async beginConnect():Promise<string>{
+  this.prepare();
+  return withLock(join(this.directory,'connection.lock'),()=>{
+   const ticket=generationId();
+   this.write({...this.read(),pendingConnect:ticket});
+   return ticket;
+  });
+ }
  async finishConnect(generation:string,client:CalendarClient,tokens:CalendarTokens):Promise<boolean>{this.prepare();return withLock(join(this.directory,'connection.lock'),()=>{
-  const current=this.read();if(current.generation!==generation)return false;
-  atomicWrite(join(this.directory,'client.json'),JSON.stringify({generation,client}));atomicWrite(join(this.directory,'tokens.json'),JSON.stringify({generation,tokens}));this.write({...current,connected:true});return true;
+  const current=this.read();if(current.pendingConnect!==generation)return false;
+  atomicWrite(join(this.directory,'client.json'),JSON.stringify({generation,client}));
+  atomicWrite(join(this.directory,'tokens.json'),JSON.stringify({generation,tokens}));
+  this.write({generation,connected:true,selectionRevision:generationId(),applied:false,selectedIds:[]});
+  return true;
  });}
  credentials(generation:string):{client:CalendarClient;tokens:CalendarTokens}|null {
   const state=this.read();if(!state.connected||state.generation!==generation)return null;
@@ -52,6 +67,15 @@ export class CalendarConnectionStore {
   const current=this.read();if(!current.connected||current.generation!==generation||current.selectionRevision!==revision)throw Error('CALENDAR_SELECTION_CHANGED');
   const selectionRevision=generationId();this.write({...current,applied:true,selectedIds:ids,selectionRevision});return selectionRevision;
  });}
- async invalidate(generation:string):Promise<void>{this.prepare();await withLock(join(this.directory,'connection.lock'),()=>{const c=this.read();if(c.generation!==generation)return;this.write({generation:generationId(),connected:false,selectionRevision:generationId(),applied:false,selectedIds:[],authRequired:true});this.deleteCredentials();});}
+ async invalidate(generation:string):Promise<void>{
+  this.prepare();
+  await withLock(join(this.directory,'connection.lock'),()=>{
+   const current=this.read();
+   if(current.generation!==generation)return;
+   this.write({...current,generation:generationId(),connected:false,selectionRevision:generationId(),applied:false,selectedIds:[],authRequired:true});
+   const tokens=join(this.directory,'tokens.json');
+   if(existsSync(tokens))unlinkSync(tokens);
+  });
+ }
  async disconnect():Promise<void>{this.prepare();await withLock(join(this.directory,'connection.lock'),()=>{this.write({generation:generationId(),connected:false,selectionRevision:generationId(),applied:false,selectedIds:[]});this.deleteCredentials();});}
 }

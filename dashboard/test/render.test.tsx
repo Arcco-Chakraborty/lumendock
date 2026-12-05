@@ -64,7 +64,7 @@ it("keeps old per-row report age and explains capacity/missing/auth states", () 
   source.windows = [];
   expect(
     render(<UsageCard source={source} laptopNowEpochMs={null} />),
-  ).toContain("Sign in");
+  ).toContain("Check usage access");
 });
 it("escapes notification markup and excludes locally expired items", () => {
   const item = {
@@ -83,6 +83,16 @@ it("escapes notification markup and excludes locally expired items", () => {
   expect(
     render(<NotificationStrip items={[item]} laptopNowEpochMs={1800000} />),
   ).not.toContain("Synthetic event");
+});
+it.each([false, true])("shows the WhatsApp sender once with its message (expanded %s)", (expanded) => {
+  const item = {
+    id: "synthetic-whatsapp", appId: "WhatsApp", title: "Synthetic sender",
+    body: "Synthetic message", receivedAtEpochMs: 0, expiresAtEpochMs: 1800000,
+  };
+  const html = render(<NotificationStrip items={[item]} laptopNowEpochMs={1000} expanded={expanded} />);
+  expect(html.match(/Synthetic sender/g)).toHaveLength(1);
+  expect(html).toContain("Synthetic message");
+  expect(html).not.toContain("WhatsApp");
 });
 it("sensor failure leaves lighting independent and history uses gaps/relative offsets", () => {
   const snapshot = EspSnapshotSchema.parse(esp);
@@ -211,7 +221,7 @@ it("distinguishes missing Claude setup from an installed source waiting for data
   source.state = "awaiting_data";
   source.errorCode = null;
   const quiet = render(<UsageCard name="Claude" source={source} laptopNowEpochMs={null} />);
-  expect(quiet).toContain("Waiting for a report");
+  expect(quiet).toContain("Waiting for a Claude usage report");
   expect(quiet).not.toContain("Set up Claude capture on the laptop.");
 });
 it("keeps a quiet Claude reading until its reset, then shows the window as reset", () => {
@@ -230,7 +240,7 @@ it("keeps a quiet Claude reading until its reset, then shows the window as reset
   expect(rolled).not.toContain("64%");
   source.state = "auth_required";
   source.windows = [];
-  expect(render(<UsageCard name="Claude" source={source} laptopNowEpochMs={null} />)).toContain("Open Claude Code on the laptop to renew it.");
+  expect(render(<UsageCard name="Claude" source={source} laptopNowEpochMs={null} />)).toContain("Check Claude Code on the laptop.");
 });
 it("names only the selected notification sources in setup guidance", () => {
   const html = render(<NotificationStrip items={[]} laptopNowEpochMs={null} state="disabled" />);

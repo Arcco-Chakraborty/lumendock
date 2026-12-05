@@ -540,7 +540,7 @@ export class CalendarService {
     fn: (accessToken: string, signal: AbortSignal) => Promise<T>,
   ): Promise<T> {
     const creds = this.store.credentials(generation);
-    if (!creds) throw new CalendarApiError('CALENDAR_AUTH_REQUIRED');
+    if (!creds) throw new CalendarApiError('CALENDAR_UNAVAILABLE');
 
     let accessToken = creds.tokens.accessToken;
     const now = this.nowMs();
@@ -561,7 +561,8 @@ export class CalendarService {
     } catch (err) {
       if (err instanceof CalendarApiError && err.code === 'CALENDAR_AUTH_REQUIRED') {
         const latestCreds = this.store.credentials(generation);
-        if (!latestCreds || !latestCreds.tokens.refreshToken) {
+        if (!latestCreds) throw new CalendarApiError('CALENDAR_UNAVAILABLE');
+        if (!latestCreds.tokens.refreshToken) {
           await this.store.invalidate(generation);
           throw new CalendarApiError('CALENDAR_AUTH_REQUIRED');
         }
@@ -579,7 +580,9 @@ export class CalendarService {
           return await fn(refreshed.accessToken, retryController.signal);
         } catch (retryErr) {
           if (retryErr instanceof CalendarApiError && retryErr.code === 'CALENDAR_AUTH_REQUIRED') {
-            await this.store.invalidate(generation);
+            // A resource server rejecting even a newly issued access token
+            // does not establish that Google revoked the refresh grant.
+            throw new CalendarApiError('CALENDAR_UNAVAILABLE');
           }
           throw retryErr;
         } finally {
@@ -653,15 +656,9 @@ export class CalendarService {
       if (err instanceof CalendarApiError && err.retryAfterMs !== undefined) {
         this.backoffUntilMs = Math.max(this.backoffUntilMs, this.nowMs() + err.retryAfterMs);
         this.pendingMetadataSync = true;
-      } else if (code !== 'CALENDAR_CAPACITY' && code !== 'CALENDAR_AUTH_REQUIRED') {
+      } else if (code !== 'CALENDAR_CAPACITY') {
         this.backoffUntilMs = Math.max(this.backoffUntilMs, this.nowMs() + DEFAULT_ERROR_BACKOFF_MS);
         this.pendingMetadataSync = true;
-      }
-
-      if (code === 'CALENDAR_AUTH_REQUIRED') {
-        await this.store.invalidate(generation);
-        this.syncConnectionState();
-        return;
       }
 
       if (code === 'CALENDAR_CAPACITY') {
@@ -783,12 +780,6 @@ export class CalendarService {
     } catch (err) {
       this.syncConnectionState();
       if (!this.connected || this.currentGeneration !== generation) return;
-      const code = err instanceof CalendarApiError ? err.code : err instanceof Error ? err.message : '';
-      if (code === 'CALENDAR_AUTH_REQUIRED') {
-        await this.store.invalidate(generation);
-        this.syncConnectionState();
-        return;
-      }
       if (rangeEntry.events.length > 0 || rangeEntry.lastSuccessAtEpochMs !== null) {
         rangeEntry.state = 'partial';
         rangeEntry.errorCode = 'CALENDAR_UNAVAILABLE';

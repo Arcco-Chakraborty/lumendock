@@ -320,7 +320,9 @@ export async function refreshCalendarTokens(options: RefreshCalendarOptions): Pr
   const fetchFn = options.fetch ?? globalThis.fetch;
   const nowMs = options.nowMs ?? (() => Date.now());
   const current = store.credentials(generation);
-  if (!current || !current.tokens.refreshToken) {
+  if (!current) throw Error('CALENDAR_SELECTION_CHANGED');
+  if (!current.tokens.refreshToken) {
+    await store.invalidate(generation);
     throw Error('CALENDAR_AUTH_REQUIRED');
   }
 
@@ -354,7 +356,7 @@ export async function refreshCalendarTokens(options: RefreshCalendarOptions): Pr
     } catch {
       errorCode = '';
     }
-    if (response.status === 401 || response.status === 403 || errorCode === 'invalid_grant' || errorCode === 'unauthorized_client') {
+    if (errorCode === 'invalid_grant' || errorCode === 'unauthorized_client' || errorCode === 'invalid_client') {
       await store.invalidate(generation);
       throw Error('CALENDAR_AUTH_REQUIRED');
     }
