@@ -17,7 +17,7 @@ function setupMessage(name: string, value: SetupState) {
   return null;
 }
 const SIGNAL_OPTIONS: Array<[keyof SignalPrefs, string]> = [
-  ["agent", "Flash red for Claude and blue for Codex"],
+  ["agent", "Breathe four times for Claude (red) or Codex (blue)"],
   ["whatsapp", "Pulse green for WhatsApp messages"],
   ["quota", "Pulse white when a used-up quota resets"],
   ["quietHours", "No signals from 11 PM to 8 AM"],

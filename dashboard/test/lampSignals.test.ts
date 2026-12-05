@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import type { EspState, HubSnapshot, LightPatch } from "@phone-monitor/protocol";
-import { AGENT_FLASH_MS, LampSignaller, MIN_GAP_MS, PULSE_MS, SignalDetector, classify, inQuietHours } from "../src/lib/lampSignals.js";
+import { AGENT_BREATHE_MS, LampSignaller, MIN_GAP_MS, PULSE_MS, SignalDetector, classify, inQuietHours } from "../src/lib/lampSignals.js";
 import type { IntentSnapshot } from "../src/lib/lightIntent.js";
 
 const hub = (): HubSnapshot => JSON.parse(readFileSync(new URL("../../packages/protocol/fixtures/hub-ready.json", import.meta.url), "utf8"));
@@ -61,19 +61,25 @@ function fakeLamp() {
   };
   const advance = async (ms: number) => {
     now += ms;
-    for (const timer of timers.splice(0).filter((t) => t.at <= now)) timer.fn();
+    const due = timers.filter((timer) => timer.at <= now);
+    for (const timer of due) {
+      timers.splice(timers.indexOf(timer), 1);
+      timer.fn();
+    }
     await new Promise((r) => setTimeout(r, 0));
   };
   return { lamp, clock, sent, advance, state: () => state };
 }
 
 describe("lamp signaller", () => {
-  it.each([["claude", "#FF0000"], ["codex", "#0000FF"]] as const)("flashes once for %s and restores the previous state", async (kind, hex) => {
+  it.each([["claude", "#FF0000"], ["codex", "#0000FF"]] as const)("runs four Breathe cycles for %s and restores the lamp", async (kind, hex) => {
     const { lamp, clock, sent, advance, state } = fakeLamp();
     const done = new LampSignaller(lamp, clock).fire(kind);
     await advance(0);
-    expect(sent).toEqual([{ power: true, mode: 0, bright: 100, hex }]);
-    await advance(AGENT_FLASH_MS);
+    expect(sent).toEqual([{ power: true, mode: 1, speed: 85, bright: 100, hex }]);
+    await advance(5102);
+    expect(sent).toHaveLength(1);
+    await advance(1);
     await expect(done).resolves.toBe(true);
     expect(sent[1]).toEqual({ power: false, hex: "#FFB454", mode: 0, bright: 40, speed: 50 });
     expect(state().power).toBe(false);
@@ -90,7 +96,7 @@ describe("lamp signaller", () => {
   it("rate-limits signals but lets a manual test through", async () => {
     const { lamp, clock, advance } = fakeLamp();
     const signaller = new LampSignaller(lamp, clock);
-    const pulse = async (signal: Promise<boolean>) => { await advance(0); await advance(PULSE_MS); return signal; };
+    const pulse = async (signal: Promise<boolean>) => { await advance(0); await advance(AGENT_BREATHE_MS); return signal; };
     await expect(pulse(signaller.fire("claude"))).resolves.toBe(true);
     await expect(signaller.fire("codex")).resolves.toBe(false);
     await expect(pulse(signaller.fire("quota", true))).resolves.toBe(true);

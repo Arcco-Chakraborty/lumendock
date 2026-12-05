@@ -36,7 +36,7 @@ Toggle keys carry a small status light: red while the mic or sound is muted, cya
 
 **Lamp signals.** The lamp pulses for a few seconds and then goes back to how it was:
 
-- one brief red flash for a Claude alert or blue flash for a Codex alert,
+- four breaths in red for a Claude alert or blue for a Codex alert,
 - green for a WhatsApp message,
 - white when a used-up quota resets.
 

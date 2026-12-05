@@ -192,7 +192,7 @@ The hub polls this state every 2 seconds, and immediately after any Deck key, so
 
 ## 11. Lamp signals (phone)
 
-Lamp signals run entirely on the phone, which is the only device that talks to the lamp controller. When a new Claude/Codex alert arrives, a new WhatsApp alert arrives, or a usage window that was at 100% drops back, the app sets the lamp to a 4-second Breathe pulse (cyan, green or white). It then restores the previous colour, mode, brightness, speed and power, unless you changed the lamp in the meantime. Signals are at least 15 seconds apart. Alerts already on screen when the app opens never signal.
+Lamp signals run entirely on the phone, which talks to the lamp controller. A Claude alert breathes four times in red and a Codex alert breathes four times in blue. WhatsApp alerts and quota resets use green and white Breathe signals for four seconds. The app then restores the previous colour, mode, brightness, speed and power unless you changed the lamp in the meantime. Automatic signals are at least 15 seconds apart. Alerts already on screen when the app opens never signal.
 
 Settings → **Lamp signals** has one switch per signal, quiet hours (11 PM to 8 AM, on by default) and **Try a signal**. The choices are stored on the phone only.
 

@@ -12,9 +12,11 @@ export interface SignalPrefs { agent: boolean; whatsapp: boolean; quota: boolean
 export const DEFAULT_SIGNAL_PREFS: SignalPrefs = { agent: true, whatsapp: true, quota: true, quietHours: true };
 export const SIGNAL_COLOURS: Record<SignalKind, string> = { claude: "#FF0000", codex: "#0000FF", whatsapp: "#25D366", quota: "#FFFFFF" };
 /** Firmware mode 1 is Breathe: a soft pulse rather than a hard strobe. */
-const PULSE: Omit<LightPatch, "hex"> = { power: true, mode: 1, speed: 85, bright: 100 };
+const BREATHE_SPEED = 85;
+const PULSE: Omit<LightPatch, "hex"> = { power: true, mode: 1, speed: BREATHE_SPEED, bright: 100 };
 export const PULSE_MS = 4000;
-export const AGENT_FLASH_MS = 850;
+// The controller interpolates the Breathe period exponentially from 9000 to 900 ms.
+export const AGENT_BREATHE_MS = Math.round(4 * 9000 * (900 / 9000) ** ((BREATHE_SPEED - 1) / 99));
 export const MIN_GAP_MS = 15000;
 const PRIORITY: SignalKind[] = ["claude", "codex", "quota", "whatsapp"];
 
@@ -79,14 +81,12 @@ export class LampSignaller {
     this.busy = true;
     this.last = now;
     const agent = kind === "claude" || kind === "codex";
-    const pulse: LightPatch = agent
-      ? { power: true, mode: 0, bright: 100, hex: SIGNAL_COLOURS[kind] }
-      : { ...PULSE, hex: SIGNAL_COLOURS[kind] };
+    const pulse: LightPatch = { ...PULSE, hex: SIGNAL_COLOURS[kind] };
     try {
       const sent = this.target.change(pulse);
       this.target.release();
       await sent;
-      await new Promise<void>((done) => this.clock.setTimeout(done, agent ? AGENT_FLASH_MS : PULSE_MS));
+      await new Promise<void>((done) => this.clock.setTimeout(done, agent ? AGENT_BREATHE_MS : PULSE_MS));
       if (same(this.target.snapshot().desired, pulse)) {
         const restore = this.target.change({ power: before.power, hex: before.hex, mode: before.mode, bright: before.bright, speed: before.speed });
         this.target.release();
