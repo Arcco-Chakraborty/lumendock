@@ -17,7 +17,7 @@ function setupMessage(name: string, value: SetupState) {
   return null;
 }
 const SIGNAL_OPTIONS: Array<[keyof SignalPrefs, string]> = [
-  ["agent", "Pulse cyan when Claude or Codex needs you"],
+  ["agent", "Flash red for Claude and blue for Codex"],
   ["whatsapp", "Pulse green for WhatsApp messages"],
   ["quota", "Pulse white when a used-up quota resets"],
   ["quietHours", "No signals from 11 PM to 8 AM"],
@@ -160,7 +160,7 @@ export function SettingsSheet({
       {signals && (
         <fieldset className="signal-settings">
           <legend>Lamp signals</legend>
-          <p className="muted">The lamp pulses for a few seconds, then goes back to how it was.</p>
+            <p className="muted">The lamp briefly signals an alert, then restores its previous setting.</p>
           {SIGNAL_OPTIONS.map(([key, label]) => (
             <label key={key} className="setting-toggle">
               <span>{label}</span>

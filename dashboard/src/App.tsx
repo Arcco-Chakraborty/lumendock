@@ -273,7 +273,9 @@ export function App({
     }));
   }, [hubData]);
   useEffect(() => {
-    const kinds = detector.current.observe(hubData).filter((kind) => signalPrefs[kind]);
+    const kinds = detector.current.observe(hubData).filter((kind) =>
+      signalPrefs[kind === "claude" || kind === "codex" ? "agent" : kind],
+    );
     if (!kinds.length || (signalPrefs.quietHours && inQuietHours(new Date()))) return;
     void signaller?.fire(kinds[0]!);
   }, [hubData, signaller, signalPrefs]);
@@ -610,7 +612,7 @@ export function App({
               signals={{
                 prefs: signalPrefs,
                 onChange: changeSignalPrefs,
-                onTest: signaller ? () => void signaller.fire("agent", true) : undefined,
+                onTest: signaller ? () => void signaller.fire("claude", true) : undefined,
               }}
               nativeAvailable={
                 (nativeAvailable || demo) &&

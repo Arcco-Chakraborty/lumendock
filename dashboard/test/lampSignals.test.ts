@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import type { EspState, HubSnapshot, LightPatch } from "@phone-monitor/protocol";
-import { LampSignaller, MIN_GAP_MS, PULSE_MS, SignalDetector, classify, inQuietHours } from "../src/lib/lampSignals.js";
+import { AGENT_FLASH_MS, LampSignaller, MIN_GAP_MS, PULSE_MS, SignalDetector, classify, inQuietHours } from "../src/lib/lampSignals.js";
 import type { IntentSnapshot } from "../src/lib/lightIntent.js";
 
 const hub = (): HubSnapshot => JSON.parse(readFileSync(new URL("../../packages/protocol/fixtures/hub-ready.json", import.meta.url), "utf8"));
@@ -10,8 +10,8 @@ const note = (id: string, appId: string) => ({ ...hub().notifications.items[0]!,
 describe("signal detection", () => {
   it("classifies selected sources", () => {
     expect(classify("WhatsApp")).toBe("whatsapp");
-    expect(classify("Claude Code")).toBe("agent");
-    expect(classify("Codex")).toBe("agent");
+    expect(classify("Claude Code")).toBe("claude");
+    expect(classify("Codex")).toBe("codex");
     expect(classify("Synthetic app")).toBeNull();
   });
   it("ignores alerts already present at start and signals only new ones, agent first", () => {
@@ -21,7 +21,7 @@ describe("signal detection", () => {
     expect(detector.observe(first)).toEqual([]);
     const next = hub();
     next.notifications.items = [note("old", "Claude"), note("new-wa", "WhatsApp"), note("new-claude", "Claude Code")];
-    expect(detector.observe(next)).toEqual(["agent", "whatsapp"]);
+    expect(detector.observe(next)).toEqual(["claude", "whatsapp"]);
     expect(detector.observe(next)).toEqual([]);
   });
   it("signals a quota reset only after the window was used up", () => {
@@ -68,12 +68,12 @@ function fakeLamp() {
 }
 
 describe("lamp signaller", () => {
-  it("pulses in the signal colour and restores the previous state", async () => {
+  it.each([["claude", "#FF0000"], ["codex", "#0000FF"]] as const)("flashes once for %s and restores the previous state", async (kind, hex) => {
     const { lamp, clock, sent, advance, state } = fakeLamp();
-    const done = new LampSignaller(lamp, clock).fire("agent");
+    const done = new LampSignaller(lamp, clock).fire(kind);
     await advance(0);
-    expect(sent[0]).toEqual({ power: true, mode: 1, speed: 85, bright: 100, hex: "#00F0FF" });
-    await advance(PULSE_MS);
+    expect(sent).toEqual([{ power: true, mode: 0, bright: 100, hex }]);
+    await advance(AGENT_FLASH_MS);
     await expect(done).resolves.toBe(true);
     expect(sent[1]).toEqual({ power: false, hex: "#FFB454", mode: 0, bright: 40, speed: 50 });
     expect(state().power).toBe(false);
@@ -91,16 +91,16 @@ describe("lamp signaller", () => {
     const { lamp, clock, advance } = fakeLamp();
     const signaller = new LampSignaller(lamp, clock);
     const pulse = async (signal: Promise<boolean>) => { await advance(0); await advance(PULSE_MS); return signal; };
-    await expect(pulse(signaller.fire("agent"))).resolves.toBe(true);
-    await expect(signaller.fire("agent")).resolves.toBe(false);
+    await expect(pulse(signaller.fire("claude"))).resolves.toBe(true);
+    await expect(signaller.fire("codex")).resolves.toBe(false);
     await expect(pulse(signaller.fire("quota", true))).resolves.toBe(true);
     await advance(MIN_GAP_MS);
-    await expect(pulse(signaller.fire("agent"))).resolves.toBe(true);
+    await expect(pulse(signaller.fire("codex"))).resolves.toBe(true);
   });
   it("does nothing while the lamp controller is not connected", async () => {
     const { lamp, clock, sent } = fakeLamp();
     lamp.ready = false;
-    await expect(new LampSignaller(lamp, clock).fire("agent")).resolves.toBe(false);
+    await expect(new LampSignaller(lamp, clock).fire("claude")).resolves.toBe(false);
     expect(sent).toEqual([]);
   });
 });

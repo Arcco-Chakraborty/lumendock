@@ -7,22 +7,24 @@ import type { IntentSnapshot } from "./lightIntent.js";
  * attention, then returns to what it was doing. Runs on the phone, which is the
  * only device that talks to the lamp controller.
  */
-export type SignalKind = "agent" | "whatsapp" | "quota";
+export type SignalKind = "claude" | "codex" | "whatsapp" | "quota";
 export interface SignalPrefs { agent: boolean; whatsapp: boolean; quota: boolean; quietHours: boolean }
 export const DEFAULT_SIGNAL_PREFS: SignalPrefs = { agent: true, whatsapp: true, quota: true, quietHours: true };
-export const SIGNAL_COLOURS: Record<SignalKind, string> = { agent: "#00F0FF", whatsapp: "#25D366", quota: "#FFFFFF" };
+export const SIGNAL_COLOURS: Record<SignalKind, string> = { claude: "#FF0000", codex: "#0000FF", whatsapp: "#25D366", quota: "#FFFFFF" };
 /** Firmware mode 1 is Breathe: a soft pulse rather than a hard strobe. */
 const PULSE: Omit<LightPatch, "hex"> = { power: true, mode: 1, speed: 85, bright: 100 };
 export const PULSE_MS = 4000;
+export const AGENT_FLASH_MS = 850;
 export const MIN_GAP_MS = 15000;
-const PRIORITY: SignalKind[] = ["agent", "quota", "whatsapp"];
+const PRIORITY: SignalKind[] = ["claude", "codex", "quota", "whatsapp"];
 
 /** 11 PM to 8 AM local phone time. */
 export const inQuietHours = (date: Date) => date.getHours() >= 23 || date.getHours() < 8;
 
 export function classify(appId: string): SignalKind | null {
   if (/whatsapp/i.test(appId)) return "whatsapp";
-  if (/claude|codex/i.test(appId)) return "agent";
+  if (/claude/i.test(appId)) return "claude";
+  if (/codex/i.test(appId)) return "codex";
   return null;
 }
 
@@ -76,12 +78,15 @@ export class LampSignaller {
     if (this.busy || !intent.ready || !before || (!force && now - this.last < MIN_GAP_MS)) return false;
     this.busy = true;
     this.last = now;
-    const pulse: LightPatch = { ...PULSE, hex: SIGNAL_COLOURS[kind] };
+    const agent = kind === "claude" || kind === "codex";
+    const pulse: LightPatch = agent
+      ? { power: true, mode: 0, bright: 100, hex: SIGNAL_COLOURS[kind] }
+      : { ...PULSE, hex: SIGNAL_COLOURS[kind] };
     try {
       const sent = this.target.change(pulse);
       this.target.release();
       await sent;
-      await new Promise<void>((done) => this.clock.setTimeout(done, PULSE_MS));
+      await new Promise<void>((done) => this.clock.setTimeout(done, agent ? AGENT_FLASH_MS : PULSE_MS));
       if (same(this.target.snapshot().desired, pulse)) {
         const restore = this.target.change({ power: before.power, hex: before.hex, mode: before.mode, bright: before.bright, speed: before.speed });
         this.target.release();
