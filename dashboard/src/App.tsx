@@ -304,18 +304,17 @@ export function App({
       opener.current?.focus();
     }
   }, [sheet]);
-  const readDisplayTime = useCallback(() => store.estimatedLaptopNow() ?? Date.now(), [store]);
-  const [displayTime, setDisplayTime] = useState(readDisplayTime);
+  const [displayTime, setDisplayTime] = useState(Date.now);
   useEffect(() => {
-    const update = () => setDisplayTime(readDisplayTime());
+    const update = () => setDisplayTime(Date.now());
     const timer = window.setInterval(update, 1000);
     document.addEventListener("visibilitychange", update);
     return () => {
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", update);
     };
-  }, [readDisplayTime]);
-  const localNow = new Date(snapshot.laptopNowEpochMs ?? displayTime);
+  }, []);
+  const localNow = new Date(displayTime);
   const rawHours = localNow.getHours();
   const hours = rawHours % 12 || 12;
   const minutes = localNow.getMinutes().toString().padStart(2, "0");
@@ -669,7 +668,6 @@ export function App({
       {clockOpen && (
         <ClockView
           timeStore={timeStore}
-          readDisplayTime={readDisplayTime}
           initialTab={clockInitialTab}
           onClose={closeClock}
         />

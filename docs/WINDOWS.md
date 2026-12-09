@@ -29,6 +29,8 @@ Plug the phone in and tap **Allow USB debugging** on it when asked. Then pair it
 
 Double-click **LumenDock** on the desktop. The tray icon starts the hub and the USB link and shows their state. Its menu has **Restart services**, **Pair phone...**, **Open log folder**, and **Quit & stop LumenDock**.
 
+Enable `npm run phone-clock -- on` to correct the selected phone's Android system clock over USB when it connects, then check for drift every five minutes. This uses the laptop's current time. Check your laptop clock before enabling it. Android keeps time after unplugging, and its automatic date, time and timezone settings stay in place. Use `npm run phone-clock -- off` to stop USB clock corrections. Android devices that decline the time command can still use LumenDock over USB.
+
 The same controls from a terminal:
 
 ```powershell

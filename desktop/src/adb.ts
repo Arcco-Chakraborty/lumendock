@@ -230,13 +230,22 @@ export interface ReverseResult { serial: string; model?: string; port: number }
 export type AdbEvent =
   | { state: 'connected'; serial: string; port: number }
   | { state: 'waiting'; code: AdbErrorCode; message: string };
+const CLOCK_SYNC_INTERVAL_MS = 5 * 60_000;
+const CLOCK_DRIFT_TOLERANCE_MS = 2000;
+export type PhoneClockSyncResult = 'updated' | 'unavailable';
 export interface AdbConnectionOptions {
   hostPort?: () => number;
+  phoneClock?: {
+    enabled: () => boolean;
+    wallNow?: () => number;
+    monotonicNow?: () => number;
+    report?: (result: PhoneClockSyncResult) => void;
+  };
   runner?: ProcessRunner; clock?: TimerClock; adbPath?: string; pollIntervalMs?: number;
   /** Makes sure an adb server runs before devices are listed (default: ensureAdbServer with the real runner). */
   ensureServer?: () => Promise<void>;
 }
-interface Run { serial: string; signal: AbortSignal; abort: AbortController; timer: unknown; inflight: Promise<void> | null; stopped: boolean; failures: number; last: string | null; listener: ((event: AdbEvent) => void) | undefined }
+interface Run { serial: string; signal: AbortSignal; abort: AbortController; timer: unknown; inflight: Promise<void> | null; stopped: boolean; failures: number; last: string | null; listener: ((event: AdbEvent) => void) | undefined; nextClockCheck: number }
 
 export class AdbConnection {
   private readonly hostPort: () => number;
@@ -246,11 +255,13 @@ export class AdbConnection {
   private readonly adbPath: string;
   private readonly pollIntervalMs: number;
   private readonly ensureServer: () => Promise<void>;
+  private readonly phoneClock: AdbConnectionOptions['phoneClock'];
   private active: Run | null = null;
 
   constructor(options: AdbConnectionOptions = {}) {
     this.hostPort = options.hostPort ?? (() => HUB_PORT);
     this.managesHostPort = options.hostPort !== undefined;
+    this.phoneClock = options.phoneClock;
     this.runner = options.runner ?? nodeRunner;
     this.clock = options.clock ?? realClock;
     this.adbPath = options.adbPath ?? 'adb';
@@ -290,7 +301,32 @@ export class AdbConnection {
   async ensureReverse(serial: string | undefined, signal?: AbortSignal): Promise<ReverseResult> {
     validateSerial(serial);
     const device = selectDevice(await this.listDevices(signal), serial);
-    return this.applyReverse(device, signal);
+    const result = await this.applyReverse(device, signal);
+    if (this.phoneClock?.enabled()) await this.syncPhoneClock(device.serial, signal);
+    return result;
+  }
+
+  private async syncPhoneClock(serial: string, signal?: AbortSignal): Promise<void> {
+    const now = this.phoneClock?.wallNow ?? Date.now;
+    let result: PhoneClockSyncResult;
+    try {
+      const started = now();
+      const sample = await this.adb(['-s', serial, 'shell', 'date', '+%s'], signal);
+      const ended = now();
+      const seconds = sample.stdout.trim();
+      if (sample.code !== 0 || !/^\d{9,12}$/.test(seconds) || ended < started || ended - started > 2000) {
+        throw Error('PHONE_CLOCK_SAMPLE_UNAVAILABLE');
+      }
+      const phoneMs = Number(seconds) * 1000 + 500; // date reports whole seconds
+      if (Math.abs(phoneMs - (started + ended) / 2) < CLOCK_DRIFT_TOLERANCE_MS || signal?.aborted) return;
+      const update = await this.adb(['-s', serial, 'shell', 'cmd', 'alarm', 'set-time', String(ended)], signal);
+      result = update.code === 0 ? 'updated' : 'unavailable';
+    } catch {
+      result = 'unavailable';
+    }
+    if (!signal?.aborted) {
+      try { this.phoneClock?.report?.(result); } catch { /* A status callback must not affect the USB link. */ }
+    }
   }
 
   /**
@@ -301,7 +337,7 @@ export class AdbConnection {
     const selected = validateSerial(serial);
     if (this.active) throw new AdbError('ALREADY_STARTED');
     const abort = new AbortController();
-    const run: Run = { serial: selected, signal: abort.signal, abort, timer: null, inflight: null, stopped: false, failures: 0, last: null, listener };
+    const run: Run = { serial: selected, signal: abort.signal, abort, timer: null, inflight: null, stopped: false, failures: 0, last: null, listener, nextClockCheck: 0 };
     this.active = run;
     run.inflight = this.tick(run);
     await run.inflight;
@@ -333,8 +369,15 @@ export class AdbConnection {
       if (!this.current(run)) return;
       run.failures = 0;
       this.emit(run, { state: 'connected', serial: run.serial, port: HUB_PORT });
+      const monotonicNow = this.phoneClock?.monotonicNow?.() ?? performance.now();
+      if (!this.phoneClock?.enabled()) run.nextClockCheck = 0;
+      else if (monotonicNow >= run.nextClockCheck) {
+        run.nextClockCheck = monotonicNow + CLOCK_SYNC_INTERVAL_MS;
+        await this.syncPhoneClock(device.serial, run.signal);
+      }
     } catch (error) {
       if (!this.current(run)) return;
+      run.nextClockCheck = 0;
       const code = error instanceof AdbError ? error.code : 'ADB_UNAVAILABLE';
       // Waiting for a cable/authorization is a cheap read-only poll at the base interval; real adb failures back off.
       hard = !['DEVICE_NOT_FOUND', 'DEVICE_UNAUTHORIZED', 'DEVICE_OFFLINE', 'DEVICE_NOT_READY', 'DEVICE_NOT_USB', 'DEVICE_NO_PERMISSIONS'].includes(code);

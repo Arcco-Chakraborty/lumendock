@@ -25,6 +25,7 @@
     "uninstall-hub": "node scripts/workspace.mjs uninstall-hub",
     "claude-install": "node scripts/workspace.mjs claude-install",
     "claude-usage": "npm run start --silent --workspace @phone-monitor/desktop -- claude-usage",
+    "phone-clock": "npm run start --silent --workspace @phone-monitor/desktop -- phone-clock",
     "calendar": "npm run start --silent --workspace @phone-monitor/desktop -- calendar",
     "package": "node scripts/workspace.mjs package",
     "service:start": "./scripts/phone-monitor.sh start",

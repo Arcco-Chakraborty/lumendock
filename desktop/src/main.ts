@@ -2,7 +2,7 @@ import { performance } from 'node:perf_hooks';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ensurePrivateDirectory } from './private-files.js';
-import { TokenStore, defaultConfigDirectory, listNotificationApps } from './config.js';
+import { TokenStore, defaultConfigDirectory, listNotificationApps, phoneClockSyncEnabled, setPhoneClockSync } from './config.js';
 import { PairingSession } from './pairing.js';
 import { HubStore } from './store.js';
 import { buildHub } from './server.js';
@@ -32,6 +32,20 @@ if (args[0] === 'notifications') {
   process.exitCode = await runClaudeUsageCommand(args,defaultConfigDirectory());
 } else if (args[0] === 'calendar') {
   process.exitCode = await runCalendarCommand(args,defaultConfigDirectory());
+} else if (args[0] === 'phone-clock') {
+  const requested = args[1];
+  if (args.length !== 2 || (requested !== 'on' && requested !== 'off' && requested !== 'status')) {
+    console.error('Usage: phone-clock on | off | status');
+    process.exitCode = 2;
+  } else {
+    try {
+      if (requested !== 'status') await setPhoneClockSync(defaultConfigDirectory(), requested === 'on');
+      console.log(`USB phone clock sync is ${phoneClockSyncEnabled() ? 'on' : 'off'}.`);
+    } catch {
+      console.error('Could not save the phone clock preference.');
+      process.exitCode = 1;
+    }
+  }
 } else if (args.some(arg=>arg !== '--pair') || args.length > 1) {
   console.error('Usage: phone-monitor [--pair] | phone-monitor notifications allow|remove|list [APP_LABEL] | phone-monitor claude-usage on|off|status | phone-monitor calendar connect --client FILE|disconnect|status|help'); process.exitCode = 1;
 } else {

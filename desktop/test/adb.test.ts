@@ -13,6 +13,8 @@ class FakeRunner implements ProcessRunner {
   devices = listing(usbLine(SERIAL));
   reverseList = '';
   reverseSet: ProcessResult = { code: 0, stdout: '8765\n', stderr: '' };
+  phoneSeconds = '1800000000';
+  clockSetCode = 0;
   mapOnSet = true;
   hang = false;
   failAll: Error | null = null;
@@ -26,6 +28,8 @@ class FakeRunner implements ProcessRunner {
     }
     const joined = args.join(' ');
     if (joined === 'devices -l') return { code: 0, stdout: this.devices, stderr: '' };
+    if (args.slice(2).join(' ') === 'shell date +%s') return { code: 0, stdout: this.phoneSeconds + '\n', stderr: '' };
+    if (args.slice(2, 6).join(' ') === 'shell cmd alarm set-time') return { code: this.clockSetCode, stdout: '', stderr: '' };
     if (args[0] === '-s' && args[2] === 'reverse' && args[3] === '--list') return { code: 0, stdout: this.reverseList, stderr: '' };
     if (args[0] === '-s' && args[2] === 'reverse' && args[3] === 'tcp:8765') {
       if (this.reverseSet.code === 0 && this.mapOnSet) this.reverseList = `(reverse) tcp:8765 ${args[4]}\n`;
@@ -206,6 +210,49 @@ describe('ensureReverse failures', () => {
 });
 
 describe('connection watcher', () => {
+  it('only corrects a drifting selected phone and checks again after USB replug', async () => {
+    const runner = new FakeRunner(), clock = new FakeClock();
+    let enabled = false;
+    const reports: string[] = [];
+    const hostMs = 1800000015000;
+    const adb = new AdbConnection({ runner, clock, phoneClock: {
+      enabled: () => enabled, wallNow: () => hostMs, monotonicNow: () => clock.now,
+      report: result => reports.push(result),
+    } });
+    await adb.start(SERIAL);
+    const shell = () => runner.calls.filter(call => call.args[2] === 'shell').map(call => call.args);
+    try {
+      expect(shell()).toEqual([]);
+      enabled = true;
+      await clock.advance(2000);
+      expect(shell()).toEqual([
+        ['-s', SERIAL, 'shell', 'date', '+%s'],
+        ['-s', SERIAL, 'shell', 'cmd', 'alarm', 'set-time', String(hostMs)],
+      ]);
+      await clock.advance(4000);
+      expect(reports).toEqual(['updated']);
+      runner.devices = listing();
+      await clock.advance(2000);
+      runner.devices = listing(usbLine(SERIAL));
+      runner.phoneSeconds = String(hostMs / 1000);
+      await clock.advance(2000);
+      expect(shell()).toHaveLength(3);
+      expect(reports).toEqual(['updated']);
+    } finally { await adb.stop(); }
+  });
+  it('keeps USB connected when Android denies a clock change', async () => {
+    const runner = new FakeRunner(), clock = new FakeClock();
+    runner.clockSetCode = 1;
+    const reports: string[] = [], connection: AdbEvent[] = [];
+    const adb = new AdbConnection({ runner, clock, phoneClock: {
+      enabled: () => true, wallNow: () => 1800000015000, report: result => reports.push(result),
+    } });
+    await adb.start(SERIAL, event => connection.push(event));
+    try {
+      expect(reports).toEqual(['unavailable']);
+      expect(connection).toMatchObject([{ state: 'connected' }]);
+    } finally { await adb.stop(); }
+  });
   it('returns from a fallback port to the default without a conflict', async () => {
     const runner = new FakeRunner(), clock = new FakeClock();
     let port = 26020;

@@ -647,13 +647,13 @@ test.describe("instrument display revision", () => {
       await page.screenshot({animations:"disabled",path:evidence(`${viewport.name}-composition`)});
     });
   }
-  test("the Monitor and fullscreen clock use USB time, and keep ticking after disconnect", async ({page}) => {
+  test("Monitor and full-screen Clock follow system time across a USB disconnect", async ({page}) => {
     const syntheticPhoneTime = new Date("2030-07-15T07:42:00Z");
     await page.clock.install({time: syntheticPhoneTime});
     await openDashboard(page, {width:800, height:360});
     await connected(page);
-    const usbDate = new Date((await installSyntheticNativeBridge(page)).hub.data!.serverNowEpochMs).toISOString().slice(0,10);
-    await expect(page.getByLabel("Local time")).toHaveAttribute("datetime", new RegExp(`^${usbDate}T`));
+    const phoneDate = syntheticPhoneTime.toISOString().slice(0,10);
+    await expect(page.getByLabel("Local time")).toHaveAttribute("datetime", new RegExp(`^${phoneDate}T`));
     await expect(page.locator(".usage-card").first().getByText(/Reset in [45]h/)).toBeVisible();
     const data = await installSyntheticNativeBridge(page);
     data.hub = {state:"disconnected", ageMs:null, stale:true, data:null, errorCode:"USB_UNAVAILABLE"};
@@ -662,12 +662,12 @@ test.describe("instrument display revision", () => {
     const monitorTime = page.getByLabel("Local time");
     const before = Date.parse((await monitorTime.getAttribute("datetime"))!);
     await page.clock.runFor(61_000);
-    await expect(page.getByLabel("Local time")).toHaveAttribute("datetime", new RegExp(`^${usbDate}T`));
+    await expect(page.getByLabel("Local time")).toHaveAttribute("datetime", new RegExp(`^${phoneDate}T`));
     expect(Date.parse((await monitorTime.getAttribute("datetime"))!) - before).toBeGreaterThanOrEqual(60_000);
     await expect(page.locator(".usage-card").first().getByText(/Reset in [45]h/)).toBeVisible();
     const expectedDateLabel = await page.evaluate(date =>
       new Date(date).toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" }),
-    `${usbDate}T12:00:00`);
+    `${phoneDate}T12:00:00`);
     await page.getByRole("button", { name: "Open clock, timers, and alarms" }).click();
     await expect(page.locator(".wallpaper-date-row")).toHaveText(expectedDateLabel);
     const minutes = page.locator(".digit-minutes .flip-card-value");

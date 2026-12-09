@@ -122,10 +122,19 @@ export function claudeUsagePollingEnabled(directory = defaultConfigDirectory()):
   try { return readConfigObject(directory).claudeUsagePolling === true; } catch { return false; }
 }
 export async function setClaudeUsagePolling(directory: string, enabled: boolean): Promise<void> {
+  await setConfigFlag(directory, 'claudeUsagePolling', enabled);
+}
+export function phoneClockSyncEnabled(directory = defaultConfigDirectory()): boolean {
+  try { return readConfigObject(directory).phoneClockSync === true; } catch { return false; }
+}
+export async function setPhoneClockSync(directory: string, enabled: boolean): Promise<void> {
+  await setConfigFlag(directory, 'phoneClockSync', enabled);
+}
+async function setConfigFlag(directory: string, key: 'claudeUsagePolling' | 'phoneClockSync', enabled: boolean): Promise<void> {
   const dir = resolve(directory);
   ensurePrivateDirectory(dir);
   await withLock(join(dir,'config.lock'),() => {
     const config = readConfigObject(dir);
-    if (config.claudeUsagePolling !== enabled) atomicWrite(configFile(dir),`${JSON.stringify({...config,claudeUsagePolling:enabled},null,2)}\n`);
+    if (config[key] !== enabled) atomicWrite(configFile(dir),`${JSON.stringify({...config,[key]:enabled},null,2)}\n`);
   });
 }
